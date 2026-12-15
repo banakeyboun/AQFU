@@ -9,7 +9,8 @@ const LABELS = {oui_non:"Oui / Non", choix:"Choix", texte:"Texte libre"};
 const state = {
   tab:"fab", requests:[], config:{ateliers:[], lignes:[], centres:[], questions:[]},
   filters:{fab:{}, qua:{}, his:{}}, form:{at:"", li:"", cu:"", ty:TYPES[0], ar:false, co:""},
-  selected:null, connected:false, busy:false, session:null
+  selected:null, connected:false, busy:false, session:null,
+  configView:{section:"organisation", atelier:null, ligne:null}
 };
 const $ = id => document.getElementById(id);
 const escapeHTML = value => String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -30,10 +31,9 @@ function badge(text, kind) { return `<span class="badge ${kind}">${escapeHTML(te
 function button(label, action, id, cls = "secondary") {
   return `<button type="button" class="${cls}" data-action="${action}"${id == null ? "" : ` data-id="${escapeHTML(id)}"`}>${escapeHTML(label)}</button>`;
 }
-function options(items, selected, placeholder) {
-  return `${placeholder == null ? "" : `<option value="">${escapeHTML(placeholder)}</option>`}${items.map(item => `<option value="${escapeHTML(item)}"${item === selected ? " selected" : ""}>${escapeHTML(item)}</option>`).join("")}`;
+function field(label, inner, extra = "") {
+  return `<div class="field ${extra}">${inner.startsWith('<div class="visual-choices"') ? `<span class="field-label">${label}</span>${inner}` : `<label>${label}${inner}</label>`}</div>`;
 }
-function field(label, inner, extra = "") { return `<div class="field ${extra}"><label>${label}${inner}</label></div>`; }
 function head(title, subtitle, right = "") { return `<div class="card-head"><div><h2>${title}</h2>${subtitle ? `<p>${subtitle}</p>` : ""}</div>${right}</div>`; }
 function empty(text) { return `<div class="empty"><span class="empty-icon">◌</span>${text}</div>`; }
 function showDialog(title, subtitle, body, actions) {
@@ -76,10 +76,14 @@ function matches(r,k) {
   return (!f.at || r.atelier === f.at) && (!f.li || r.ligne === f.li) && (!f.cu || r.cu === f.cu) &&
     (!f.da || localDate(r.created_at) >= f.da) && (!f.fo || !!r.fiche);
 }
+function visualChoices(action, name, list, selected, label, allLabel) {
+  const entries = allLabel ? [{value:"",label:allLabel}, ...list.map(value => ({value,label:value}))] : list.map(value => ({value,label:value}));
+  return `<div class="visual-choices" role="group" aria-label="${escapeHTML(label)}" tabindex="0">${entries.length ? entries.map(({value,label:caption}) => `<button type="button" class="visual-choice${value === (selected || "") ? " active" : ""}" data-action="${action}" data-name="${escapeHTML(name)}" data-value="${escapeHTML(value)}" aria-pressed="${value === (selected || "")}">${escapeHTML(caption)}</button>`).join("") : '<span class="choice-empty">Aucun élément disponible</span>'}</div>`;
+}
 function filters(k) {
   const f = state.filters[k];
-  const select = (name, list, label) => `<select data-filter="${name}" aria-label="${label}">${options([...new Set(list)],f[name],label)}</select>`;
-  return `<div class="filters">${select("at",ateliers(true),"Tous les ateliers")}${select("li",allLines(f.at),"Toutes les lignes")}${select("cu",allCentres(f.at,f.li),"Tous les centres")}${k === "his" ? `<input type="date" data-filter="da" value="${escapeHTML(f.da || "")}" aria-label="Demandes à partir du"><label class="filter-check"><input type="checkbox" data-filter="fo"${f.fo ? " checked" : ""}> Avec fiche</label>` : ""}${button("Effacer","clear-filters",null,"text-button")}</div>`;
+  const group = (name,list,label,all) => `<div class="filter-group"><span class="field-label">${label}</span>${visualChoices("filter-choice",name,[...new Set(list)],f[name],label,all)}</div>`;
+  return `<div class="filters visual-filters">${group("at",ateliers(true),"Atelier","Tous")}${group("li",allLines(f.at),"Ligne","Toutes")}${group("cu",allCentres(f.at,f.li),"Centre","Tous")}<div class="filter-extras">${k === "his" ? `<label class="filter-date">À partir du <input type="date" data-filter="da" value="${escapeHTML(f.da || "")}"></label><label class="filter-check"><input type="checkbox" data-filter="fo"${f.fo ? " checked" : ""}> Avec fiche</label>` : ""}${button("Effacer les filtres","clear-filters",null,"text-button")}</div></div>`;
 }
 function status(r) {
   if (r.statut === "attente") return badge("En attente","wait");
@@ -99,7 +103,7 @@ function stats() {
 function heading(title, description) { return `<div class="heading"><div><h1>${title}</h1><p>${description}</p></div><div class="date">${new Date().toLocaleDateString("fr-FR",{weekday:"long",day:"numeric",month:"long",year:"numeric"})}</div></div>`; }
 function fabView() {
   fixForm(); const f = state.form;
-  const select = (key, arr, placeholder) => `<select data-form="${key}" aria-label="${placeholder}">${options(arr,f[key],arr.length ? null : "Aucun élément disponible")}</select>`;
+  const select = (key, arr, label) => visualChoices("form-choice",key,arr,f[key],label);
   const current = state.requests.filter(r => matches(r,"fab") && r.statut !== "fini").sort((a,b) => new Date(b.created_at)-new Date(a.created_at));
   const done = state.requests.filter(r => matches(r,"fab") && r.statut === "fini").sort((a,b) => new Date(b.fin)-new Date(a.fin));
   return `${heading("Espace fabricant","Créez vos demandes et suivez leur avancement en temps réel.")}${stats()}<div class="layout"><section class="card">${head("Nouvelle demande","Quelques informations suffisent pour prévenir la qualité.")}<div class="form-grid">${field("Atelier",select("at",ateliers(),"Atelier"))}${field("Ligne de production",select("li",lines(f.at),"Ligne"))}${field("Centre / tronçon",select("cu",centres(f.li,false,f.at),"Centre"))}${field("Type de mesure",select("ty",TYPES,"Type de mesure"))}<div class="field full"><span class="field-label">État de la ligne</span><div class="segmented"><button type="button" class="choice${!f.ar ? " active" : ""}" data-action="line-state" data-value="false" aria-pressed="${!f.ar}">● En production</button><button type="button" class="choice danger${f.ar ? " active" : ""}" data-action="line-state" data-value="true" aria-pressed="${f.ar}">! À l’arrêt · prioritaire</button></div></div>${field("Commentaire <small>· facultatif</small>",`<textarea data-form="co" placeholder="Précisez le contexte de la demande…">${escapeHTML(f.co)}</textarea>`,"full")}</div><div class="hint-box">Les lignes à l’arrêt sont traitées en priorité par la qualité.</div>${button("Envoyer la demande →","add",null,"primary wide")}</section><section class="card">${head("Suivi des demandes","Retrouvez ici les demandes de l’atelier.")}${filters("fab")}<div class="section-title">En cours <span class="count">${current.length}</span></div><div class="list">${current.length ? current.map(r => requestCard(r,"fab")).join("") : empty("Aucune demande en cours pour ces filtres.")}</div><div class="section-title">Finalisées <span class="count">${done.length}</span></div><div class="list">${done.length ? done.map(r => requestCard(r,"fab")).join("") : empty("Aucune mesure finalisée pour ces filtres.")}</div></section></div>`;
@@ -121,21 +125,37 @@ function historyView() {
   const list = rows.map(r => `<button type="button" class="request list-button${selected && same(selected.id,r.id) ? " selected" : ""}" data-action="select-history" data-id="${escapeHTML(r.id)}"><span class="request-main"><span class="request-title">${escapeHTML(r.ligne)} · ${escapeHTML(r.cu)}</span><span class="request-meta" style="display:block">${dateTime(r.fin)} · ${escapeHTML(r.atelier)} · ${escapeHTML(r.type_mesure)}</span></span>${badge(r.resultat,RESULT_CLASS[r.resultat] || "wait")}${r.fiche ? badge("Fiche","run") : ""}</button>`).join("");
   return `${heading("Historique des mesures","Consultez les résultats et les fiches d’analyse.")}<section class="card" style="margin-bottom:20px">${head("Rechercher une mesure","La date correspond à la date de demande.")}${filters("his")}</section><div class="columns"><section class="card">${head("Mesures finalisées","Sélectionnez une mesure pour voir son détail.",`<span class="count">${rows.length}</span>`)}<div class="list">${list || empty("Aucune mesure ne correspond aux filtres.")}</div></section><section class="card">${selected ? detail(selected) : empty("Sélectionnez une mesure pour afficher son détail.")}</section></div>`;
 }
-function configRow(level, item, kind, addLabel, addAction) {
-  const controls = `${addAction ? button(addLabel,addAction,item.id,"secondary small-button") : ""}${button("Renommer",`rename-${kind}`,item.id,"secondary small-button")}${button(item.actif ? "Masquer" : "Réactiver",`toggle-${kind}`,item.id,"secondary small-button")}`;
-  return `<div class="config-row indent-${level}${item.actif ? "" : " inactive"}"><div class="request-main"><div class="request-title">${escapeHTML(item.nom)} ${item.actif ? "" : badge("Masqué","wait")}</div></div>${controls}</div>`;
+function configSelection() {
+  const view = state.configView;
+  const ats = ordered(state.config.ateliers);
+  let at = find(ats,view.atelier);
+  if (!at) at = ats[0] || null;
+  view.atelier = at?.id ?? null;
+  const lis = at ? ordered(state.config.lignes.filter(l => same(l.atelier_id,at.id))) : [];
+  let li = find(lis,view.ligne);
+  if (!li) li = lis[0] || null;
+  view.ligne = li?.id ?? null;
+  return {ats,at,lis,li,cs:li ? ordered(state.config.centres.filter(c => same(c.ligne_id,li.id))) : []};
+}
+function configControls(item,kind) {
+  return item ? `<div class="config-controls">${button("Renommer",`rename-${kind}`,item.id,"secondary small-button")}${button(item.actif ? "Masquer" : "Réactiver",`toggle-${kind}`,item.id,"secondary small-button")}</div>` : "";
+}
+function configList(rows, selected, action, label) {
+  if (!rows.length) return `<p class="config-empty">Aucun élément pour le moment.</p>`;
+  return `<div class="config-list" role="group" aria-label="${label}">${rows.map(item => `<button type="button" class="config-item${selected && same(item.id,selected.id) ? " selected" : ""}" data-action="${action}" data-id="${escapeHTML(item.id)}" aria-pressed="${!!selected && same(item.id,selected.id)}"><span>${escapeHTML(item.nom)}${item.actif ? "" : ' <span class="hidden-mark">Masqué</span>'}</span><span aria-hidden="true">›</span></button>`).join("")}</div>`;
+}
+function organisationView() {
+  const {ats,at,lis,li,cs} = configSelection();
+  const centresList = cs.map(c => `<div class="config-centre${c.actif ? "" : " inactive"}"><span>${escapeHTML(c.nom)} ${c.actif ? "" : badge("Masqué","wait")}</span>${configControls(c,"cu")}</div>`).join("");
+  return `<section class="card">${head("Organisation de l’atelier","Choisissez un atelier puis une ligne pour modifier leurs éléments. Masquer conserve l’historique.")}<div class="config-explorer"><section class="config-panel"><div class="config-panel-head"><h3>1 · Ateliers <span class="count">${ats.length}</span></h3>${button("+ Ajouter","add-atelier",null,"secondary small-button")}</div>${configList(ats,at,"config-atelier","Ateliers")}${configControls(at,"at")}</section><section class="config-panel"><div class="config-panel-head"><h3>2 · Lignes <span class="count">${lis.length}</span></h3>${at ? button("+ Ajouter","add-line",at.id,"secondary small-button") : ""}</div><p class="config-context">${at ? escapeHTML(at.nom) : "Choisissez un atelier"}</p>${at ? configList(lis,li,"config-ligne","Lignes") : ""}${configControls(li,"li")}</section><section class="config-panel"><div class="config-panel-head"><h3>3 · Centres <span class="count">${cs.length}</span></h3>${li ? button("+ Ajouter","add-centre",li.id,"secondary small-button") : ""}</div><p class="config-context">${li ? escapeHTML(li.nom) : "Choisissez une ligne"}</p><div class="config-centres">${li ? centresList || '<p class="config-empty">Aucun centre pour le moment.</p>' : ""}</div></section></div></section>`;
+}
+function questionsView() {
+  const questions = ordered(state.config.questions).map((q,i,rows) => `<div class="config-row${q.actif ? "" : " inactive"}"><div class="request-main"><div class="request-title">${escapeHTML(q.libelle)} ${q.actif ? "" : badge("Masquée","wait")}</div><div class="request-meta">${escapeHTML(LABELS[q.type] || q.type)}${q.type === "choix" ? ` · ${escapeHTML((q.options || []).join(" / "))}` : ""}${q.type !== "texte" && q.commentaire ? " · avec commentaire" : ""}</div></div><div class="config-controls"><button type="button" class="secondary small-button" data-action="move-up" data-id="${escapeHTML(q.id)}" aria-label="Monter ${escapeHTML(q.libelle)}"${i === 0 ? " disabled" : ""}>↑</button><button type="button" class="secondary small-button" data-action="move-down" data-id="${escapeHTML(q.id)}" aria-label="Descendre ${escapeHTML(q.libelle)}"${i === rows.length - 1 ? " disabled" : ""}>↓</button>${button("Modifier","edit-question",q.id,"secondary small-button")}${button(q.actif ? "Masquer" : "Réactiver","toggle-question",q.id,"secondary small-button")}</div></div>`).join("");
+  return `<section class="card">${head("Questions de la fiche d’analyse","Ces questions sont proposées pour les mesures non conformes.",button("+ Ajouter une question","new-question",null,"primary small-button"))}${questions || empty("Aucune question configurée.")}</section>`;
 }
 function configView() {
-  let hierarchy = "";
-  ordered(state.config.ateliers).forEach(a => {
-    hierarchy += configRow(0,a,"at","+ Ligne","add-line");
-    ordered(state.config.lignes.filter(l => same(l.atelier_id,a.id))).forEach(l => {
-      hierarchy += configRow(1,l,"li","+ Centre","add-centre");
-      ordered(state.config.centres.filter(c => same(c.ligne_id,l.id))).forEach(c => { hierarchy += configRow(2,c,"cu"); });
-    });
-  });
-  const questions = ordered(state.config.questions).map(q => `<div class="config-row${q.actif ? "" : " inactive"}"><div class="request-main"><div class="request-title">${escapeHTML(q.libelle)} ${q.actif ? "" : badge("Masquée","wait")}</div><div class="request-meta">${escapeHTML(LABELS[q.type] || q.type)}${q.type === "choix" ? ` · ${escapeHTML((q.options || []).join(" / "))}` : ""}${q.type !== "texte" && q.commentaire ? " · avec commentaire" : ""}</div></div>${button("↑","move-up",q.id,"secondary small-button")}${button("↓","move-down",q.id,"secondary small-button")}${button("Modifier","edit-question",q.id,"secondary small-button")}${button(q.actif ? "Masquer" : "Réactiver","toggle-question",q.id,"secondary small-button")}</div>`).join("");
-  return `${heading("Configuration","Adaptez l’application à votre organisation et à vos besoins.")}<div class="columns"><section class="card">${head("Ateliers, lignes et centres","Masquer un élément le retire des formulaires sans effacer l’historique.")}${hierarchy || empty("Aucun atelier configuré.")}<div style="margin-top:18px">${button("+ Ajouter un atelier","add-atelier",null,"secondary wide")}</div></section><section class="card">${head("Questions de la fiche d’analyse","Ces questions sont proposées pour les mesures non conformes.")}${questions || empty("Aucune question configurée.")}<div style="margin-top:18px">${button("+ Ajouter une question","new-question",null,"secondary wide")}</div></section></div>`;
+  const section = state.configView.section;
+  return `${heading("Configuration","Gérez votre organisation et les questions de la fiche d’analyse.")}<div class="config-tabs" role="group" aria-label="Rubriques de configuration"><button type="button" class="config-tab${section === "organisation" ? " active" : ""}" data-action="config-section" data-value="organisation" aria-pressed="${section === "organisation"}">◫ &nbsp;Ateliers et lignes</button><button type="button" class="config-tab${section === "questions" ? " active" : ""}" data-action="config-section" data-value="questions" aria-pressed="${section === "questions"}">☷ &nbsp;Questions d’analyse <span class="count">${state.config.questions.length}</span></button></div>${section === "organisation" ? organisationView() : questionsView()}`;
 }
 function render() {
   if (!state.session) return loginView();
@@ -243,7 +263,14 @@ async function saveName(action,id) {
     if (kind === "li") row.atelier_id = find(state.config.ateliers,id)?.id;
     if (kind === "cu") row.ligne_id = find(state.config.lignes,id)?.id;
     if (kind !== "at" && !(row.atelier_id || row.ligne_id)) return toast("L’élément parent n’existe plus.",true);
-    if (await mutate(() => sb.from(table).insert(row),"Élément ajouté.",loadConfig)) closeDialog();
+    const create = async () => {
+      const result = await sb.from(table).insert(row).select();
+      const created = result.data?.[0];
+      if (created && kind === "at") { state.configView.atelier = created.id; state.configView.ligne = null; }
+      if (created && kind === "li") state.configView.ligne = created.id;
+      return result;
+    };
+    if (await mutate(create,"Élément ajouté.",loadConfig)) closeDialog();
     return;
   }
   const kind = action.slice(12), table = TABLES[kind], item = find(state.config[table],id);
@@ -299,6 +326,7 @@ async function initSession(session) {
     state.connected = false; state.tab = "fab"; state.selected = null;
     state.filters = {fab:{},qua:{},his:{}};
     state.form = {at:"",li:"",cu:"",ty:TYPES[0],ar:false,co:""};
+    state.configView = {section:"organisation",atelier:null,ligne:null};
     loginView(); return;
   }
   $("root").innerHTML = '<div class="loading">Chargement de votre espace…</div>';
@@ -311,6 +339,19 @@ async function initSession(session) {
   render();
 }
 function reportError(error) { toast(`Une erreur est survenue : ${error.message || error}`,true); }
+function setFilter(key,value) {
+  const f = state.filters[state.tab]; f[key] = value;
+  if (key === "at" && f.li && !allLines(f.at).includes(f.li)) f.li = "";
+  if ((key === "at" || key === "li") && f.cu && !allCentres(f.at,f.li).includes(f.cu)) f.cu = "";
+}
+function restoreChoiceFocus(action, name, value) {
+  const target = [...document.querySelectorAll(`[data-action="${action}"]`)].find(x => x.dataset.name === name && x.dataset.value === value);
+  if (target) { target.scrollIntoView({block:"nearest",inline:"nearest"}); target.focus({preventScroll:true}); }
+}
+function restoreConfigFocus(action,value) {
+  const target = [...document.querySelectorAll(`[data-action="${action}"]`)].find(x => (x.dataset.id ?? x.dataset.value) === value);
+  if (target) { target.scrollIntoView({block:"nearest",inline:"nearest"}); target.focus({preventScroll:true}); }
+}
 async function dispatch(e) {
   const el = e.target.closest("[data-action]"); if (!el) return;
   const action = el.dataset.action, id = el.dataset.id;
@@ -321,6 +362,20 @@ async function dispatch(e) {
     if (channel) { await sb.removeChannel(channel); channel = null; }
     closeDialog(); await initSession(null);
   } else if (action === "clear-filters") { state.filters[state.tab] = {}; render(); }
+  else if (action === "form-choice") {
+    const key = el.dataset.name, value = el.dataset.value;
+    state.form[key] = value;
+    if (key === "at") { state.form.li = ""; state.form.cu = ""; }
+    if (key === "li") state.form.cu = "";
+    render(); restoreChoiceFocus(action,key,value);
+  }
+  else if (action === "filter-choice") {
+    const key = el.dataset.name, value = el.dataset.value;
+    setFilter(key,value); render(); restoreChoiceFocus(action,key,value);
+  }
+  else if (action === "config-section") { const value = el.dataset.value; state.configView.section = value; render(); restoreConfigFocus(action,value); }
+  else if (action === "config-atelier") { state.configView.atelier = id; state.configView.ligne = null; render(); restoreConfigFocus(action,id); }
+  else if (action === "config-ligne") { state.configView.ligne = id; render(); restoreConfigFocus(action,id); }
   else if (action === "line-state") { state.form.ar = el.dataset.value === "true"; render(); }
   else if (action === "choice") {
     el.parentElement.querySelectorAll('[data-action="choice"]').forEach(x => { x.classList.remove("active"); x.setAttribute("aria-pressed","false"); });
@@ -351,17 +406,8 @@ document.addEventListener("input", e => {
 });
 document.addEventListener("change", e => {
   const el = e.target;
-  if (el.dataset.form && el.dataset.form !== "co") {
-    const field = el.dataset.form; state.form[field] = el.value;
-    if (field === "at") { state.form.li = ""; state.form.cu = ""; }
-    if (field === "li") state.form.cu = "";
-    render();
-  }
   if (el.dataset.filter) {
-    const f = state.filters[state.tab], key = el.dataset.filter;
-    f[key] = el.type === "checkbox" ? el.checked : el.value;
-    if (key === "at" && f.li && !allLines(f.at).includes(f.li)) f.li = "";
-    if ((key === "at" || key === "li") && f.cu && !allCentres(f.at,f.li).includes(f.cu)) f.cu = "";
+    setFilter(el.dataset.filter,el.type === "checkbox" ? el.checked : el.value);
     render();
   }
 });

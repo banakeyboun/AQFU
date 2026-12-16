@@ -25,3 +25,15 @@ dialog{border:0;border-radius:17px;padding:0;width:min(620px,calc(100% - 32px));
 .config-centre{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:9px;border-radius:8px;background:#fff;font-size:13px;font-weight:600;overflow-wrap:anywhere}.config-centre.inactive{opacity:.65}.config-empty{font-size:12px;color:#84988b;margin:10px 0}
 @media(max-width:1100px){.visual-filters{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:760px){.visual-filters{grid-template-columns:1fr}.filter-extras{grid-column:auto}.filter-group .visual-choices{max-height:80px}.config-explorer{grid-template-columns:1fr}.config-list,.config-centres{max-height:180px}.config-panel{padding:12px}.config-tabs{gap:6px}.config-tab{flex:1;padding:10px;font-size:12px}.config-tab .count{display:none}}
+.fab-groups{display:grid;gap:12px}.fab-group{min-height:0}.fab-group .section-title{margin:0 0 10px}.fab-group .empty{padding:14px}.fab-group .empty-icon{display:none}
+@media(min-width:1200px) and (min-height:720px){
+  .fabrication .content{max-width:none;height:100vh;padding:24px}
+  .fab-layout{height:100%;min-height:0;align-items:stretch}
+  .fab-form,.fab-tracking{min-height:0;overflow:auto}
+  .fab-form .form-grid{gap:10px}.fab-form .field{margin-bottom:8px}.fab-form textarea{min-height:68px}
+  .fab-tracking{display:flex;flex-direction:column}
+  .fab-tracking .card-head{margin-bottom:14px}.fab-tracking .visual-filters{flex:none}
+  .fab-groups{flex:1;min-height:0;grid-template-rows:repeat(2,minmax(0,1fr))}
+  .fab-group{display:flex;flex-direction:column}
+  .fab-list{min-height:0;overflow:auto;align-content:start;padding:2px;scrollbar-color:#b6cfc0 transparent;scrollbar-width:thin}
+}
